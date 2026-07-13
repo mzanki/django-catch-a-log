@@ -3,9 +3,10 @@ import queue
 import sys
 from unittest.mock import MagicMock, patch
 
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 
 from django_catch_a_log.log_handler import DatabaseLogHandler
+from django_catch_a_log.models import LoggingLog
 
 
 class DatabaseLogHandlerTests(TestCase):
@@ -141,3 +142,62 @@ class DatabaseLogHandlerTests(TestCase):
         handler.emit(record)
         item = handler._queue.get()
         self.assertEqual(len(item["cid"]), 8)
+
+    def test_emit_restarts_dead_worker(self):
+        handler = DatabaseLogHandler()
+        while not handler._queue.empty():
+            handler._queue.get()
+
+        # Simulate a fork() child: thread reference gone, nothing draining the queue
+        DatabaseLogHandler._worker_thread = None
+
+        record = logging.LogRecord("test_logger", logging.INFO, "path.py", 10, "post-fork", None, None)
+        handler.emit(record)
+
+        self.assertIsNotNone(DatabaseLogHandler._worker_thread)
+        DatabaseLogHandler._worker_thread.start.assert_called_once()
+        item = handler._queue.get()
+        self.assertEqual(item["msg"], "post-fork")
+
+    @patch("logging.Handler.handleError")
+    def test_subclass_uses_own_storage(self, mock_handle_error):
+        class SubHandler(DatabaseLogHandler):
+            pass
+
+        old_queue = DatabaseLogHandler._queue
+        old_thread = DatabaseLogHandler._worker_thread
+        DatabaseLogHandler._queue = None
+        DatabaseLogHandler._worker_thread = None
+        try:
+            handler = SubHandler()
+            record = logging.LogRecord("test_logger", logging.INFO, "path.py", 10, "sub msg", None, None)
+            handler.emit(record)
+
+            mock_handle_error.assert_not_called()
+            item = SubHandler._queue.get()
+            self.assertEqual(item["msg"], "sub msg")
+        finally:
+            DatabaseLogHandler._queue = old_queue
+            DatabaseLogHandler._worker_thread = old_thread
+
+
+class DatabaseLogHandlerForkRecoveryTests(TransactionTestCase):
+    """Regression: records emitted after fork() must persist (worker thread does not survive fork)."""
+
+    def test_emit_restarts_worker_after_fork(self):
+        handler = DatabaseLogHandler()
+
+        # Simulate a prefork child: no live worker, fresh queue state
+        DatabaseLogHandler._queue = None
+        DatabaseLogHandler._worker_thread = None
+
+        logger = logging.getLogger("fork-repro")
+        logger.addHandler(handler)
+        try:
+            logger.warning("post-fork record")
+        finally:
+            logger.removeHandler(handler)
+
+        handler.close()  # flushes the queue and joins the worker
+
+        self.assertTrue(LoggingLog.objects.filter(msg="post-fork record").exists())
