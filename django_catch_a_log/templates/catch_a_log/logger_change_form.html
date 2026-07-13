@@ -22,7 +22,7 @@
                     {% else %}
                         <tr>
                     {% endif %}
-                        <td><a  href="{% url 'admin:catch_a_log_logginglog_change' log.id %}">{{ log.id }}</a></td>
+                        <td><a  href="{% url 'admin:django_catch_a_log_logginglog_change' log.id %}">{{ log.id }}</a></td>
                         <td>{{ log.cid }}</td>
                         <td>{{ log.get_level_display }}</td>
                         <td>{{ log.logger_name }}</td>
