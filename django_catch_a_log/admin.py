@@ -172,7 +172,7 @@ class AuditableModelAdmin(admin.ModelAdmin):
 
 
 def custom_app_index(request, app_label, extra_context=None):
-    if app_label == "catch_a_log":
+    if app_label == "django_catch_a_log":
         extra_context = extra_context or {}
 
         error_trend = (

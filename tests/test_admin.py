@@ -2,7 +2,8 @@ import logging
 from unittest.mock import MagicMock, patch
 
 from django.contrib.admin.sites import AdminSite
-from django.test import RequestFactory, TestCase
+from django.contrib.auth import get_user_model
+from django.test import Client, RequestFactory, TestCase
 from django.utils import timezone
 
 from django_catch_a_log.admin import (
@@ -146,13 +147,46 @@ class AdminTests(TestCase):
         mock_qs.order_by.return_value = [{"date": "2023-01-01", "total": 5, "path": "/api/", "status_code": 200}]
         mock_objects.values.return_value = mock_qs
 
-        custom_app_index(request, "catch_a_log")
+        custom_app_index(request, "django_catch_a_log")
 
         mock_original_index.assert_called_once()
         args, kwargs = mock_original_index.call_args
         self.assertEqual(args[0], request)
-        self.assertEqual(args[1], "catch_a_log")
+        self.assertEqual(args[1], "django_catch_a_log")
+        self.assertIn("error_trend", args[2])
 
         # Also test non-matching app label passthrough
         custom_app_index(request, "other_app")
         self.assertEqual(mock_original_index.call_count, 2)
+        args, kwargs = mock_original_index.call_args
+        self.assertIsNone(args[2])
+
+
+class AdminChangeViewRenderTests(TestCase):
+    """Regression: change views must render (stale 'catch_a_log' URL names raised NoReverseMatch)."""
+
+    def setUp(self):
+        user = get_user_model().objects.create_superuser(username="admin", password="pwd", email="a@a.com")
+        self.client = Client()
+        self.client.force_login(user)
+
+    def test_logging_log_change_view_renders(self):
+        log = LoggingLog.objects.create(
+            cid="c", created_at=timezone.now(), logger_name="x", level=logging.WARNING, msg="m"
+        )
+        response = self.client.get(f"/admin/django_catch_a_log/logginglog/{log.id}/change/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_request_log_change_view_renders(self):
+        LoggingLog.objects.create(cid="c", created_at=timezone.now(), logger_name="x", level=logging.WARNING, msg="m")
+        req = RequestLog.objects.create(
+            cid="c",
+            requested_at=timezone.now(),
+            host="h",
+            url="http://h/",
+            path="/",
+            method="GET",
+            status_code=404,
+        )
+        response = self.client.get(f"/admin/django_catch_a_log/requestlog/{req.id}/change/")
+        self.assertEqual(response.status_code, 200)
