@@ -39,6 +39,11 @@ class DatabaseLogHandler(logging.Handler):
 
     def emit(self, record):
         try:
+            if not app_settings.LOG_HANDLER_SYNC:
+                # Re-ensure on every emit: worker threads do not survive fork()
+                # (e.g. Celery prefork children), fast path is a lock-free is_alive() check
+                self._ensure_worker_started()
+
             cid = getattr(record, "cid", None) or get_cid() or ""
             cid = cid[: app_settings.CID_MAX_LENGTH]
             trace = ""
@@ -59,10 +64,10 @@ class DatabaseLogHandler(logging.Handler):
             }
 
             if app_settings.LOG_HANDLER_SYNC:
-                DatabaseLogHandler._persist_batch([log_data])
+                self._persist_batch([log_data])
                 return
 
-            DatabaseLogHandler._queue.put(log_data, block=False)
+            type(self)._queue.put(log_data, block=False)
 
         except queue.Full:
             pass
@@ -117,8 +122,9 @@ class DatabaseLogHandler(logging.Handler):
         Called by the logging system during shutdown.
         Flushes the queue to ensure no logs are lost.
         """
-        with DatabaseLogHandler._worker_lock:
-            if DatabaseLogHandler._worker_thread and DatabaseLogHandler._worker_thread.is_alive():
-                DatabaseLogHandler._queue.put(None)
-                DatabaseLogHandler._worker_thread.join(timeout=5.0)
+        cls = type(self)
+        with cls._worker_lock:
+            if cls._worker_thread and cls._worker_thread.is_alive():
+                cls._queue.put(None)
+                cls._worker_thread.join(timeout=5.0)
         super().close()
