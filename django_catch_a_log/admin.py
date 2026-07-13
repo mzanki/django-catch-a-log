@@ -1,6 +1,7 @@
 import logging
 
 from django.contrib import admin
+from django.contrib.admin.utils import unquote
 from django.contrib.auth import get_user_model
 from django.db.models import Count
 from django.db.models.functions import TruncDate
@@ -90,9 +91,14 @@ class RequestLogAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
-    def changeform_view(self, request, object_id, form_url, extra_context):
-        obj = RequestLog.objects.get(id=object_id)
-        extra_context = {"logging_logs": LoggingLog.objects.filter(cid=obj.cid).order_by("id")}
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        if object_id is not None:
+            obj = self.get_object(request, unquote(object_id))
+            if obj is not None:
+                extra_context = {
+                    **(extra_context or {}),
+                    "logging_logs": LoggingLog.objects.filter(cid=obj.cid).order_by("id"),
+                }
         return super().changeform_view(request, object_id, form_url, extra_context)
 
 
@@ -138,9 +144,14 @@ class LoggingLogAdmin(admin.ModelAdmin):
 
     colored_level.short_description = "Level"
 
-    def changeform_view(self, request, object_id, form_url, extra_context):
-        obj = LoggingLog.objects.get(id=object_id)
-        extra_context = {"related_logs": LoggingLog.objects.filter(cid=obj.cid).order_by("-id")}
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        if object_id is not None:
+            obj = self.get_object(request, unquote(object_id))
+            if obj is not None:
+                extra_context = {
+                    **(extra_context or {}),
+                    "related_logs": LoggingLog.objects.filter(cid=obj.cid).order_by("-id"),
+                }
         return super().changeform_view(request, object_id, form_url, extra_context)
 
 

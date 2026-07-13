@@ -105,29 +105,29 @@ class AdminTests(TestCase):
         formatted_date = admin.formatted_created_at(mock_obj)
         self.assertIn(str(mock_obj.created_at.year), formatted_date)
 
-    @patch("django_catch_a_log.admin.RequestLog.objects.get")
+    @patch("django_catch_a_log.admin.RequestLogAdmin.get_object")
     @patch("django_catch_a_log.admin.LoggingLog.objects.filter")
     @patch("django.contrib.admin.ModelAdmin.changeform_view")
-    def test_request_log_admin_changeform_view(self, mock_super_view, mock_filter, mock_get):
+    def test_request_log_admin_changeform_view(self, mock_super_view, mock_filter, mock_get_object):
         admin = RequestLogAdmin(RequestLog, self.site)
         request = self.request_factory.get("/")
         mock_obj = MagicMock()
         mock_obj.cid = "123"
-        mock_get.return_value = mock_obj
+        mock_get_object.return_value = mock_obj
 
         admin.changeform_view(request, "1", "", {})
         mock_filter.assert_called_once_with(cid="123")
         mock_super_view.assert_called_once()
 
-    @patch("django_catch_a_log.admin.LoggingLog.objects.get")
+    @patch("django_catch_a_log.admin.LoggingLogAdmin.get_object")
     @patch("django_catch_a_log.admin.LoggingLog.objects.filter")
     @patch("django.contrib.admin.ModelAdmin.changeform_view")
-    def test_logging_log_admin_changeform_view(self, mock_super_view, mock_filter, mock_get):
+    def test_logging_log_admin_changeform_view(self, mock_super_view, mock_filter, mock_get_object):
         admin = LoggingLogAdmin(LoggingLog, self.site)
         request = self.request_factory.get("/")
         mock_obj = MagicMock()
         mock_obj.cid = "123"
-        mock_get.return_value = mock_obj
+        mock_get_object.return_value = mock_obj
 
         admin.changeform_view(request, "1", "", {})
         mock_filter.assert_called_once_with(cid="123")
@@ -190,3 +190,21 @@ class AdminChangeViewRenderTests(TestCase):
         )
         response = self.client.get(f"/admin/django_catch_a_log/requestlog/{req.id}/change/")
         self.assertEqual(response.status_code, 200)
+
+    def test_invalid_object_id_does_not_500(self):
+        for url in (
+            "/admin/django_catch_a_log/logginglog/asdasd/change/",
+            "/admin/django_catch_a_log/logginglog/999999999/change/",
+            "/admin/django_catch_a_log/requestlog/asdasd/change/",
+            "/admin/django_catch_a_log/requestlog/999999999/change/",
+        ):
+            response = self.client.get(url)
+            self.assertIn(response.status_code, (302, 404), url)
+
+    def test_add_view_does_not_500(self):
+        for url in (
+            "/admin/django_catch_a_log/logginglog/add/",
+            "/admin/django_catch_a_log/requestlog/add/",
+        ):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 403, url)
